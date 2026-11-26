@@ -1,0 +1,51 @@
+
+experiment:
+  name: distilbert_collapse_sensitivity
+  seed: 42
+
+  datasets:
+    - sst2
+    - mnli
+    - conll2003
+
+  models:
+    - pretrained
+    - finetuned
+
+  pilot:
+    enabled: true
+    dataset: sst2
+    sample_size: 500
+
+  representation:
+    layers:
+      - embedding
+      - layer_1
+      - layer_2
+      - layer_3
+      - layer_4
+      - layer_5
+      - layer_6
+
+    storage_dtype: float32
+
+  perturbation:
+    magnitudes:
+      - 0.00001
+      - 0.0001
+      - 0.001
+      - 0.01
+      - 0.1
+
+    directions:
+      - random
+      - dominant_pc
+      - low_variance_pc
+
+    num_random_directions: 20
+
+  output:
+    root: results
+    save_raw: true
+    save_processed: true
+    save_figures: true

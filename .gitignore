@@ -1,55 +1,113 @@
-# Virtual environment
-.venv/
 
+# ==========================================
 # Python
+# ==========================================
 __pycache__/
 *.py[cod]
+*$py.class
 *.so
 
-# VS Code
-.vscode/
-
-# macOS
-.DS_Store
-
-# Jupyter
-.ipynb_checkpoints/
-
-# Pytest
-.pytest_cache/
-
-# Ruff
-.ruff_cache/
-
-# Build
+# Python build and distribution
 build/
 dist/
+wheels/
+*.egg
 *.egg-info/
+.eggs/
 
-# Data
-data/raw/
-data/processed/
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+.python-version
 
-# Outputs
-outputs/
+# ==========================================
+# IDEs and editors
+# ==========================================
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
 
-# Environment variables
+# ==========================================
+# Environment variables and secrets
+# ==========================================
 .env
+.env.*
+!.env.example
+*.pem
+*.key
 
-numpy==2.1.1
-pandas==2.2.2
-matplotlib==3.9.4
-scipy==1.14.1
+# ==========================================
+# Jupyter notebooks
+# ==========================================
+.ipynb_checkpoints/
+*.ipynb_checkpoints
 
-torch==2.4.1
-torchvision==0.19.1
+# ==========================================
+# Testing and coverage
+# ==========================================
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
 
-transformers==4.44.2
-datasets==2.21.0
-statsmodels==0.14.2
+# ==========================================
+# Logs
+# ==========================================
+*.log
+logs/
 
-PyYAML==6.0.2
+# ==========================================
+# Model checkpoints and weights
+# ==========================================
+*.pt
+*.pth
+*.ckpt
+*.bin
+*.safetensors
+*.onnx
+*.h5
+*.model
 
-pytest==8.3.2
-black==24.8.0
-ruff==0.6.4
+# ==========================================
+# Hugging Face cache
+# ==========================================
+.cache/
+.cache/huggingface/
+huggingface/
+transformers_cache/
+
+# ==========================================
+# Experiment outputs
+# ==========================================
+results/raw/*
+results/processed/*
+results/figures/*
+
+# Keep directory placeholders
+!results/raw/.gitkeep
+!results/processed/.gitkeep
+!results/figures/.gitkeep
+
+# ==========================================
+# Dataset files
+# ==========================================
+data/*
+!data/.gitkeep
+
+# ==========================================
+# Temporary files
+# ==========================================
+*.tmp
+*.temp
+*.bak
+*.old

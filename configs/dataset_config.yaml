@@ -1,0 +1,30 @@
+
+datasets:
+  sst2:
+    name: nyu-mll/glue
+    subset: sst2
+    split:
+      train: train
+      validation: validation
+      test: test
+    representation: cls
+    task_type: sequence_classification
+    max_length: 128
+
+  mnli:
+    name: nyu-mll/glue
+    subset: mnli
+    split:
+      train: train
+      validation_matched: validation_matched
+      validation_mismatched: validation_mismatched
+    representation: cls
+    task_type: sequence_classification
+    max_length: 256
+    
+  conll2003:
+    name: eriktks/conll2003
+    subset: null
+    representation: first_subtoken
+    task_type: token_classification
+    max_length: 256

@@ -1,0 +1,26 @@
+
+model:
+  name: distilbert-base-uncased
+  architecture: DistilBertModel
+  hidden_size: 768
+  num_hidden_layers: 6
+  num_attention_heads: 12
+
+  output_hidden_states: true
+  output_attentions: false
+
+  pretrained:
+    checkpoint: distilbert-base-uncased
+
+  finetuned:
+    sst2:
+      checkpoint: null
+    mnli:
+      checkpoint: null
+    conll:
+      checkpoint: null
+
+execution:
+  device: auto
+  precision: float32
+  evaluation_mode: true
