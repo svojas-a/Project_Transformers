@@ -151,27 +151,39 @@ def tokenize_conll_dataset(dataset, tokenizer, max_length=256):
 
 
 
+
 def load_and_tokenize(
     dataset_name,
     tokenizer,
     max_length=256,
-    max_samples=None
+    max_samples=None,
+    seed=42
 ):
     """
     Load and tokenize a dataset.
 
-    max_samples limits each split for quick experiments.
-    Use None to process the complete dataset.
+    If max_samples is specified, select a reproducible random
+    sample without replacement from each split.
+    Original dataset indices are retained as `example_index`.
     """
     raw_dataset = load_raw_dataset(dataset_name)
 
     if max_samples is not None:
-        raw_dataset = {
-            split_name: split_data.select(
+        sampled_dataset = {}
+
+        for split_name, split_data in raw_dataset.items():
+            split_data = split_data.add_column(
+                "example_index",
+                list(range(len(split_data)))
+            )
+
+            sampled = split_data.shuffle(seed=seed).select(
                 range(min(max_samples, len(split_data)))
             )
-            for split_name, split_data in raw_dataset.items()
-        }
+
+            sampled_dataset[split_name] = sampled
+
+        raw_dataset = sampled_dataset
 
     if DATASET_CONFIGS[dataset_name]["task_type"] == "token_classification":
         return tokenize_conll_dataset(

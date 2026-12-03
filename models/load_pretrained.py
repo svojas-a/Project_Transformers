@@ -27,7 +27,8 @@ def load_pretrained_model(model_name=MODEL_NAME):
 
     model = AutoModel.from_pretrained(
         model_name,
-        output_hidden_states=True
+        output_hidden_states=True,
+        attn_implementation="eager"
     )
 
     model.to(device)

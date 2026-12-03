@@ -23,9 +23,13 @@ def test_returns_seven_stages():
         original, perturbed, mask
     )
 
-    assert len(result["summary"]) == 7
-    assert result["per_example"]["relative_difference"].shape == (2, 7)
+    assert len(result["stage_names"]) == 7
+    assert len(result["summary"]) == 6
 
+    for metric in result["summary"].values():
+        assert metric.shape == (7,)
+
+    assert result["per_example"]["relative_difference"].shape == (2, 7)
 
 def test_zero_perturbation_has_unit_amplification():
     original = make_hidden_states()
