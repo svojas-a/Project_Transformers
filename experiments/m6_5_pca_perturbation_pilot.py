@@ -205,18 +205,20 @@ def get_experiment_directions(
     to the injection stage.
     """
 
+    stage_names = [
+        "embedding",
+        "layer_1",
+        "layer_2",
+        "layer_3",
+        "layer_4",
+        "layer_5",
+        "layer_6",
+    ]
+
     pca_path = (
         PCA_DIR
         / dataset_name
-        / f"{[
-            'embedding',
-            'layer_1',
-            'layer_2',
-            'layer_3',
-            'layer_4',
-            'layer_5',
-            'layer_6',
-        ][stage_index]}_pca.npz"
+        / f"{stage_names[stage_index]}_pca.npz"
     )
 
     if not pca_path.exists():

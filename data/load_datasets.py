@@ -96,7 +96,9 @@ def tokenize_conll_dataset(dataset, tokenizer, max_length=256):
     Only the first subtoken of each word receives its
     original NER label. Remaining subtokens receive -100.
     """
-    label_names = dataset["train"].features[
+    first_split = next(iter(dataset.keys()))
+
+    label_names = dataset[first_split].features[
         "ner_tags"
     ].feature.names
 

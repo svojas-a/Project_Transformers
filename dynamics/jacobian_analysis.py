@@ -3,11 +3,7 @@ import torch
 
 
 def _get_layer_output(layer, hidden, extended_mask):
-    """
-    Handle DistilBERT layer outputs across Transformers versions.
-    Some versions return a tensor; others return a tuple.
-    """
-    output = layer(hidden, attention_mask=extended_mask)
+    output = layer(hidden, attn_mask=extended_mask)
 
     if isinstance(output, (tuple, list)):
         output = output[0]
@@ -24,51 +20,36 @@ def build_directional_tangent(
     analysis_mask,
     epsilon=1e-12,
 ):
-    """
-    Construct a norm-matched tangent for Jacobian analysis.
-
-    hidden_state:  [batch, sequence, hidden]
-    direction:     [hidden] or [batch, sequence, hidden]
-    analysis_mask: [batch, sequence]
-
-    The same hidden-space direction is applied at every analyzed token.
-    """
     if hidden_state.ndim != 3:
         raise ValueError("hidden_state must have shape [batch, sequence, hidden].")
 
     batch_size, sequence_length, hidden_dim = hidden_state.shape
 
     if analysis_mask.shape != (batch_size, sequence_length):
-        raise ValueError("analysis_mask must match hidden_state batch and sequence dimensions.")
+        raise ValueError("analysis_mask shape mismatch.")
 
     if direction.ndim == 1:
         if direction.shape[0] != hidden_dim:
-            raise ValueError("Direction dimension does not match hidden dimension.")
+            raise ValueError("Direction dimension mismatch.")
+
         direction = direction.view(1, 1, hidden_dim).expand(
             batch_size, sequence_length, hidden_dim
         )
 
     elif direction.ndim == 3:
         if direction.shape != hidden_state.shape:
-            raise ValueError("A 3D direction must match hidden_state shape.")
-
+            raise ValueError("3D direction shape mismatch.")
     else:
-        raise ValueError("direction must have shape [hidden] or [batch, sequence, hidden].")
-
-    if not torch.isfinite(direction).all():
-        raise ValueError("Direction contains non-finite values.")
-
-    mask = analysis_mask.to(
-        device=hidden_state.device,
-        dtype=torch.bool,
-    )
-
-    if not mask.any(dim=1).all():
-        raise ValueError("Every example must contain an analyzed token.")
+        raise ValueError("Direction must be [hidden] or [batch, sequence, hidden].")
 
     direction = direction.to(
         device=hidden_state.device,
         dtype=hidden_state.dtype,
+    )
+
+    mask = analysis_mask.to(
+        device=hidden_state.device,
+        dtype=torch.bool,
     )
 
     direction_norm = torch.linalg.vector_norm(
@@ -78,7 +59,9 @@ def build_directional_tangent(
     if (direction_norm[mask] <= epsilon).any():
         raise ValueError("Direction has zero norm at an analyzed token.")
 
-    unit_direction = direction / direction_norm.to(direction.dtype).clamp_min(epsilon)
+    unit_direction = direction / direction_norm.to(
+        direction.dtype
+    ).clamp_min(epsilon)
 
     hidden_norm = torch.linalg.vector_norm(
         hidden_state.float(), dim=-1, keepdim=True
@@ -99,39 +82,20 @@ def analyze_layer_jacobian(
     finite_difference_scale=1e-3,
     epsilon=1e-12,
 ):
-    """
-    Analyze local directional sensitivity of one DistilBERT Transformer block.
-
-    layer_index:
-        0 = first Transformer block
-        5 = sixth Transformer block
-
-    Returns:
-        Baseline block output
-        JVP
-        Directional gain per example
-        Finite-difference gain per example
-        Relative JVP / finite-difference discrepancy
-
-    Gradients are enabled internally for JVP computation.
-    """
     if not hasattr(model, "transformer"):
         raise TypeError("Expected a DistilBERT base encoder model.")
 
     if not isinstance(layer_index, int) or not 0 <= layer_index < 6:
-        raise ValueError("layer_index must be an integer from 0 to 5.")
+        raise ValueError("layer_index must be from 0 to 5.")
 
     if model.training:
-        raise ValueError("Model must be in eval() mode for deterministic analysis.")
+        raise ValueError("Model must be in eval() mode.")
 
     if hidden_state.ndim != 3:
-        raise ValueError("hidden_state must have shape [batch, sequence, hidden].")
+        raise ValueError("hidden_state must be 3D.")
 
     if attention_mask.shape != hidden_state.shape[:2]:
-        raise ValueError("attention_mask must match hidden_state batch and sequence dimensions.")
-
-    if not torch.isfinite(hidden_state).all():
-        raise ValueError("hidden_state contains non-finite values.")
+        raise ValueError("Attention mask shape mismatch.")
 
     if finite_difference_scale <= 0:
         raise ValueError("finite_difference_scale must be positive.")
@@ -139,9 +103,9 @@ def analyze_layer_jacobian(
     if analysis_mask is None:
         analysis_mask = attention_mask.bool()
     else:
-        if analysis_mask.shape != attention_mask.shape:
-            raise ValueError("analysis_mask must match attention_mask.")
-        analysis_mask = analysis_mask.bool() & attention_mask.bool()
+        analysis_mask = (
+            analysis_mask.bool() & attention_mask.bool()
+        )
 
     if not analysis_mask.any(dim=1).all():
         raise ValueError("Every example must contain an analyzed token.")
@@ -165,7 +129,7 @@ def analyze_layer_jacobian(
     def block_forward(value):
         return _get_layer_output(layer, value, extended_mask)
 
-    # JVP computes both F(h) and J(h)v.
+    # Preserve the original JVP and finite-difference calculations.
     with torch.enable_grad():
         baseline_output, jvp_output = torch.autograd.functional.jvp(
             block_forward,
@@ -175,7 +139,6 @@ def analyze_layer_jacobian(
             strict=False,
         )
 
-        # Finite-difference approximation for numerical validation.
         perturbed_output = block_forward(
             hidden + finite_difference_scale * tangent
         )
@@ -194,21 +157,20 @@ def analyze_layer_jacobian(
         perturbed_output.float() - baseline_output.float()
     ) / finite_difference_scale
 
-    finite_difference_norm = torch.linalg.vector_norm(
+    fd_norm = torch.linalg.vector_norm(
         finite_difference, dim=-1
     )
 
-    # Aggregate only analyzed token positions.
     input_norm_per_example = torch.sqrt(
-        ((input_norm ** 2) * mask).sum(dim=1)
+        ((input_norm.square()) * mask).sum(dim=1)
     )
 
     jvp_norm_per_example = torch.sqrt(
-        ((jvp_norm ** 2) * mask).sum(dim=1)
+        ((jvp_norm.square()) * mask).sum(dim=1)
     )
 
     fd_norm_per_example = torch.sqrt(
-        ((finite_difference_norm ** 2) * mask).sum(dim=1)
+        ((fd_norm.square()) * mask).sum(dim=1)
     )
 
     directional_gain = (
@@ -222,20 +184,16 @@ def analyze_layer_jacobian(
     )
 
     discrepancy = (
-        torch.abs(directional_gain - finite_difference_gain)
+        (directional_gain - finite_difference_gain).abs()
         / directional_gain.abs().clamp_min(epsilon)
     )
 
+    # Keep results on the current device.
+    # The runner can transfer them together when saving a batch.
     return {
         "layer_index": layer_index,
         "layer_name": f"layer_{layer_index + 1}",
-        "baseline_output": baseline_output.detach(),
-        "jvp_output": jvp_output.detach(),
-        "tangent": tangent.detach(),
-        "directional_gain": directional_gain.detach().cpu(),
-        "finite_difference_gain": finite_difference_gain.detach().cpu(),
-        "relative_discrepancy": discrepancy.detach().cpu(),
-        "mean_directional_gain": directional_gain.mean().item(),
-        "mean_finite_difference_gain": finite_difference_gain.mean().item(),
-        "mean_relative_discrepancy": discrepancy.mean().item(),
+        "directional_gain": directional_gain.detach(),
+        "finite_difference_gain": finite_difference_gain.detach(),
+        "relative_discrepancy": discrepancy.detach(),
     }
