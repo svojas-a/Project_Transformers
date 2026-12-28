@@ -1,0 +1,150 @@
+\documentclass{IEEEcsmag}
+\usepackage[colorlinks,urlcolor=blue,linkcolor=blue,citecolor=blue]{hyperref}
+\expandafter\def\expandafter\UrlBreaks\expandafter{\UrlBreaks\do\/\do\*\do\-\do\~\do\'\do\"\do\-}
+\usepackage{upmath,color,amsmath,graphicx}
+\usepackage[superscript]{cite}
+\renewcommand\citeleft{}
+\renewcommand\citeright{}
+\renewcommand\citepunct{,}
+
+\jvol{XX}
+\jnum{XX}
+\paper{8}
+\jmonth{Month}
+\jname{Publication Name}
+\jtitle{Publication Title}
+\pubyear{2027}
+\setcounter{secnumdepth}{0}
+
+\begin{document}
+\sptitle{Article Type: Research}
+\title{Screening Seed Disagreement in Fine-Tuned DistilBERT}
+\author{Swathi Kumar}
+\affil{PES University, Bengaluru, Karnataka, 560085, India}
+\author{Svojas A}
+\affil{PES University, Bengaluru, Karnataka, 560085, India}
+\author{SS Neranjana}
+\affil{PES University, Bengaluru, Karnataka, 560085, India}
+\author{Sudeepa Roy Dey}
+\affil{PES University, Bengaluru, Karnataka, 560085, India}
+\markboth{FEATURE}{SCREENING SEED DISAGREEMENT IN DISTILBERT}
+
+\begin{abstract}
+Fine-tuned language models can disagree across random seeds on individual examples even when their aggregate scores are similar. We test whether block-wise Jacobian sensitivity from one finished DistilBERT model can screen for such examples, and compare it with inexpensive confidence features. The design separates validation-based calibration from held-out evaluation on SST-2, MNLI, and CoNLL-2003; defines the target as prediction disagreement across five seeds; and measures scale-normalized gain to distinguish local amplification from activation magnitude. The planned report includes discrimination, paired uncertainty, review-capacity, compute-cost, and block-wise analyses. Additional-seed training and held-out extraction have not been run, so no new screening performance is claimed here.
+\end{abstract}
+\maketitle
+
+\chapteri{F}ine-tuning a pretrained encoder can produce different predictions for the same input under different random seeds. Such instability is not captured by aggregate accuracy alone, and running multiple models at inference time can be expensive. Prior work has measured fine-tuning instability and explored single-run signals from training dynamics.\cite{du,datta} We ask whether local sensitivity from one completed model can identify examples whose output depends on the seed, and whether it adds value beyond standard confidence summaries.\cite{hendrycks}
+
+The primary question is operational: can a validation-calibrated screen rank held-out examples for human review or a later ensemble check? This is a screening task, not a claim that disagreement implies error. A model can be consistently wrong or disagree while every model is correct under different acceptable interpretations.
+
+\subsection{Contributions}
+We provide a reproducible calibration/test design for single-model sensitivity screening; compare sensitivity, confidence, and combined features; quantify held-out review yield and extraction cost; and test whether scale-normalized block gains differ between pretrained and fine-tuned models and between stable and unstable examples. The earlier rank-collapse intervention, geometry survey, and exploratory cross-validation results are not used as evidence for these claims.
+
+\section{RELATED WORK}
+Maximum softmax probability is a standard baseline for identifying uncertain predictions.\cite{hendrycks} Fine-tuning outcomes can vary with initialization, data order, and stopping decisions,\cite{dodge} and recent work studies instability across runs and example-level prediction changes.\cite{du,churn,datta} These approaches motivate an inexpensive, post-training signal that does not require retaining training checkpoints.
+
+Jacobian-based sensitivity measures local output change under perturbation.\cite{novak} For a Transformer block, directional Jacobian-vector products provide such a local measure without materializing the full Jacobian. Our use is narrower than a chaos claim: a single-block gain does not estimate a trajectory Lyapunov exponent, establish sensitive dependence across the full network, or show that changing sensitivity changes a prediction.
+
+\section{MODEL, TASKS, AND EXPERIMENTAL DESIGN}
+\subsection{Models and Data}
+We study \texttt{distilbert-base-uncased}, a six-block Transformer encoder,\cite{distil} fine-tuned for SST-2 sentiment classification,\cite{sst} MNLI natural-language inference,\cite{mnli} and CoNLL-2003 named-entity recognition.\cite{conll} The sensitivity predictor uses the seed-42 model only. The disagreement target uses predictions from seeds 42--46. To avoid the cost of inference-time ensembles, additional seeds are used to define and evaluate the target, not as predictor features.
+
+The prespecified calibration and held-out splits are SST-2 validation/test, MNLI validation-matched/validation-mismatched, and CoNLL-2003 validation/test. Checkpoint selection uses the task's validation split; held-out examples are not used for fitting, preprocessing, feature selection, or threshold selection. A fixed sample of up to 500 examples per split is selected with a recorded sampling seed. For SST-2 and MNLI, the analyzed representation is the [CLS] vector. For CoNLL-2003, sentence-level predictions and sensitivity summaries use first-subtoken positions.
+
+Each checkpoint is trained for three epochs with AdamW, batch size 4, learning rate $2\times10^{-5}$, weight decay 0.01, and warmup ratio 0.1. Seeds 42--44 are already available; seeds 45 and 46 remain to be trained. The final methods table must report actual training hardware, package versions, and checkpoint-selection results from the run metadata.
+
+\subsection{Seed-Disagreement Target}
+For an example $x$, let $\hat y_s(x)$ be the unperturbed prediction from seed $s$. The binary target is one when these predictions are not unanimous and zero otherwise. For CoNLL-2003, two outputs disagree if their full sentence-level tag sequences differ. Task labels are not used to define the target. For each task and split, the target is constructed independently across the five aligned seed prediction files; missing seeds or misaligned example indices stop the analysis.
+
+\subsection{Sensitivity and Scale-Normalized Gain}
+Let $F_l$ denote Transformer block $l$, with input activation $h$ and a unit direction $d$. The directional gain is
+\begin{equation}
+G_l(d)=\frac{\|J_{F_l}(h)t\|_2}{\|t\|_2},
+\end{equation}
+where $t$ places the direction at analyzed positions and is zero elsewhere. The Jacobian-vector product is computed without forming $J_{F_l}$. To separate gain from the magnitude of the activations, we also report
+\begin{equation}
+\widetilde G_l(d)=G_l(d)\frac{\|h\|_2}{\|F_l(h)\|_2}.
+\end{equation}
+Norms and gains are aggregated over the same analyzed positions. Directions comprise dominant, low-variance, and random vectors estimated using the existing pretrained PCA basis; directions are averaged within each example, block, and direction type. For sentence tasks, the constant embedding-stage [CLS] vector has no defined principal direction and is excluded where appropriate.
+
+\subsection{Predictors and Calibration}
+The primary predictor is a class-balanced logistic regression ($C=0.1$) using only seed-42 sensitivity features. Median imputation, standardization, and coefficient fitting are learned on calibration examples only. The confidence baseline uses max-softmax probability, top-two logit margin, and predictive entropy from seed 42. For token classification, each confidence score is averaged over first-subtoken positions to match the sentence-level target. A third model combines the sensitivity and confidence features. These three models use the same calibration labels and untouched held-out split.
+
+\subsection{Evaluation and Uncertainty}
+Primary held-out metrics are AUROC and average precision, each reported with 95\% example-bootstrap intervals. We report paired bootstrap differences between predictors and capture rate and precision when reviewing the top 20\% of examples. Feature extraction time per example is measured for confidence and sensitivity separately. We additionally examine target prevalence and overlap as the number of seeds used to define disagreement increases from two to five.
+
+For the relative-gain analyses, P1 compares paired pretrained and seed-42 values on held-out examples, while P3 compares stable and unstable examples within the seed-42 model. Confidence intervals resample examples; P3 resampling is stratified by target class. Input and output activation norms are reported alongside normalized gains in the supplement. No held-out result is used to revise a predictor or select a threshold.
+
+\section{RESULTS}
+The added-seed training, confidence extraction, and held-out Jacobian extraction have not been run because their time and compute cost was deferred. Consequently, this revision does not report new held-out metrics, seed-count estimates, runtime measurements, or P1/P3 estimates. The tables and figures below are generated only from the prespecified result files; they must not be populated with the earlier validation cross-validation values.
+
+\IfFileExists{revision_results_tables.tex}{%
+\input{revision_results_tables.tex}
+}{%
+\begin{quote}
+\textbf{Results pending.} Run the documented five-seed held-out pipeline to generate the three main-text tables. No screening-performance conclusion is supported until those outputs exist.
+\end{quote}
+}
+
+\begin{figure*}
+\centering
+\IfFileExists{screen_performance.pdf}{%
+\includegraphics[width=0.9\textwidth]{screen_performance.pdf}
+}{\fbox{\parbox{0.8\textwidth}{Held-out AUROC and average-precision intervals will be generated after the deferred evaluation.}}}
+\caption{Held-out discrimination for sensitivity, confidence, and combined screens. Intervals are example-bootstrap 95\% confidence intervals.}
+\label{fig:screen-performance}
+\end{figure*}
+
+\begin{figure*}
+\centering
+\IfFileExists{screen_review_budget.pdf}{%
+\includegraphics[width=0.8\textwidth]{screen_review_budget.pdf}
+}{\fbox{\parbox{0.7\textwidth}{Review-capacity results will be generated after the deferred evaluation.}}}
+\caption{Unstable examples captured and precision at a 20\% review capacity on each held-out split.}
+\label{fig:review-budget}
+\end{figure*}
+
+\begin{figure*}
+\centering
+\IfFileExists{relative_gain_depth.pdf}{%
+\includegraphics[width=0.9\textwidth]{relative_gain_depth.pdf}
+}{\fbox{\parbox{0.8\textwidth}{Paired pretrained-versus-fine-tuned relative gains by block will be generated after held-out extraction.}}}
+\caption{P1: fine-tuned minus pretrained scale-normalized gain by block on held-out examples.}
+\label{fig:relative-gain}
+\end{figure*}
+
+\begin{figure*}
+\centering
+\IfFileExists{unstable_relative_gain.pdf}{%
+\includegraphics[width=0.9\textwidth]{unstable_relative_gain.pdf}
+}{\fbox{\parbox{0.8\textwidth}{Stable-versus-unstable relative gains by block will be generated after held-out extraction.}}}
+\caption{P3: unstable minus stable scale-normalized gain by block, with class-stratified bootstrap intervals.}
+\label{fig:unstable-gain}
+\end{figure*}
+
+\section{DISCUSSION}
+The design tests whether a single-model internal signal is useful for ranking examples beyond confidence scores, under a strict calibration/held-out boundary. No conclusion about discrimination, superiority over confidence, cross-task generalization, or practical utility follows until the deferred outputs are computed. If sensitivity improves ranking, the review-capacity curve and measured extraction cost will determine whether that improvement is useful in practice.
+
+Several limitations remain. The target measures disagreement among a finite set of five checkpoints, not epistemic uncertainty in general or correctness. Results use one encoder family and up to 500 examples per split. Sensitivity extraction is substantially more expensive than a confidence forward pass; the measured cost is therefore central to any deployment claim. CoNLL-2003 aggregates token-level quantities to the sentence level, which may hide token-specific effects. Finally, the normalized gain is a local block-level quantity and is not evidence that the whole model is chaotic.
+
+\section{CONCLUSION}
+We specify a held-out test of whether block-wise sensitivity from one fine-tuned DistilBERT model can screen for seed-dependent predictions, compare it directly with confidence baselines, and normalize gains by activation scale. This paper is an experiment-ready revision, not a completed empirical report: the five-seed and held-out computations remain deferred, and the manuscript must be updated with verified outputs before submission.
+
+\section{ACKNOWLEDGMENTS}
+[Add funding, competing interests, required generative-AI disclosure, and author biographies before submission.] Code and experiment instructions are available at \url{https://github.com/svojas-a/Project_Transformers}. SST-2, MNLI, and CoNLL-2003 are public benchmark datasets.
+
+\def\refname{REFERENCES}
+\begin{thebibliography}{10}
+\bibitem{distil} V. Sanh, L. Debut, J. Chaumond, and T. Wolf, ``DistilBERT, a distilled version of BERT: Smaller, faster, cheaper and lighter,'' 2019, {\it arXiv:1910.01108}.
+\bibitem{novak} R. Novak, Y. Bahri, D. A. Abolafia, J. Pennington, and J. Sohl-Dickstein, ``Sensitivity and generalization in neural networks: An empirical study,'' in {\it Proc. ICLR}, 2018.
+\bibitem{dodge} J. Dodge, G. Ilharco, R. Schwartz, A. Farhadi, H. Hajishirzi, and N. Smith, ``Fine-tuning pretrained language models: Weight initializations, data orders, and early stopping,'' 2020, {\it arXiv:2002.06305}.
+\bibitem{hendrycks} D. Hendrycks and K. Gimpel, ``A baseline for detecting misclassified and out-of-distribution examples in neural networks,'' in {\it Proc. ICLR}, 2017.
+\bibitem{du} Y. Du and D. Nguyen, ``Measuring the instability of fine-tuning,'' in {\it Proc. ACL}, 2023, pp. 6209--6230.
+\bibitem{churn} J. Watson-Daniels, F. du Pin Calmon, A. D'Amour, C. Long, D. C. Parkes, and B. Ustun, ``Predictive churn with the set of good models,'' 2024, {\it arXiv:2402.07745}.
+\bibitem{datta} A. Datta {\it et al.}, ``Measuring and mitigating local instability in deep neural networks,'' 2023, {\it arXiv:2305.10625}.
+\bibitem{sst} R. Socher {\it et al.}, ``Recursive deep models for semantic compositionality over a sentiment treebank,'' in {\it Proc. EMNLP}, 2013, pp. 1631--1642.
+\bibitem{mnli} A. Williams, N. Nangia, and S. Bowman, ``A broad-coverage challenge corpus for sentence understanding through inference,'' in {\it Proc. NAACL-HLT}, 2018, pp. 1112--1122.
+\bibitem{conll} E. F. Tjong Kim Sang and F. De Meulder, ``Introduction to the CoNLL-2003 shared task: Language-independent named entity recognition,'' in {\it Proc. CoNLL}, 2003, pp. 142--147.
+\end{thebibliography}
+\end{document}

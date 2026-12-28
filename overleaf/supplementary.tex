@@ -1,0 +1,27 @@
+\documentclass{IEEEcsmag}
+\usepackage{upmath,color,amsmath,graphicx}
+
+\title{Supplementary Material: Screening Seed-Dependent Predictions with Block-Wise Sensitivity in DistilBERT}
+\author{}
+
+\begin{document}
+\maketitle
+
+\section{Activation-Norm Measurements}
+The main paper reports scale-normalized Jacobian gain. This table provides
+the corresponding input and output activation-norm summaries for every
+Transformer block, for the pretrained checkpoint and the seed-42 fine-tuned
+checkpoint. Means and standard deviations are computed over the analyzed
+held-out example-direction observations. These quantities make the activation
+scale contribution to the relative-gain comparison explicit.
+
+\IfFileExists{revision_supplement_tables.tex}{%
+\input{revision_supplement_tables.tex}
+}{%
+\begin{quote}
+\textbf{Supplementary results pending.} Generate the held-out activation
+norms before populating this table.
+\end{quote}
+}
+
+\end{document}

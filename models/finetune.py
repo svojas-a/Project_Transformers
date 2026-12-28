@@ -106,12 +106,19 @@ def get_device(device_option="auto"):
             raise RuntimeError("CUDA was requested but is unavailable.")
         return torch.device("cuda")
 
+    if device_option == "mps":
+        if not torch.backends.mps.is_available():
+            raise RuntimeError("MPS was requested but is unavailable.")
+        return torch.device("mps")
+
     if device_option == "cpu":
         return torch.device("cpu")
 
-    return torch.device(
-        "cuda" if torch.cuda.is_available() else "cpu"
-    )
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
 
 
 # ---------------------------------------------------------
@@ -983,7 +990,7 @@ def main():
 
     parser.add_argument(
         "--device",
-        choices=["auto", "cpu", "cuda"],
+        choices=["auto", "cpu", "cuda", "mps"],
         default="auto",
     )
 
@@ -1054,13 +1061,31 @@ def main():
 
     summary_path = summary_dir / "m8_1_summary.json"
 
+    if summary_path.exists():
+        with summary_path.open("r", encoding="utf-8") as file:
+            existing_results = json.load(file)
+        if not isinstance(existing_results, list):
+            raise ValueError(
+                f"Expected a list of run metadata in {summary_path}."
+            )
+        new_keys = {
+            (result["dataset"], int(result["seed"]))
+            for result in all_results
+        }
+        existing_results = [
+            result
+            for result in existing_results
+            if (result["dataset"], int(result["seed"])) not in new_keys
+        ]
+        all_results = existing_results + all_results
+
     with open(summary_path, "w", encoding="utf-8") as file:
         json.dump(all_results, file, indent=4)
 
     print("\n" + "=" * 65)
     print("M8.1 EXPERIMENTS COMPLETED")
     print("=" * 65)
-    print(f"Completed runs: {len(all_results)}")
+    print(f"Total runs in summary: {len(all_results)}")
     print(f"Summary: {summary_path}")
 
 

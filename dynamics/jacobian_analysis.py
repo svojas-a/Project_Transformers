@@ -165,6 +165,19 @@ def analyze_layer_jacobian(
         ((input_norm.square()) * mask).sum(dim=1)
     )
 
+    hidden_norm = torch.linalg.vector_norm(
+        hidden.float(), dim=-1
+    )
+    output_norm = torch.linalg.vector_norm(
+        baseline_output.float(), dim=-1
+    )
+    hidden_norm_per_example = torch.sqrt(
+        ((hidden_norm.square()) * mask).sum(dim=1)
+    )
+    output_norm_per_example = torch.sqrt(
+        ((output_norm.square()) * mask).sum(dim=1)
+    )
+
     jvp_norm_per_example = torch.sqrt(
         ((jvp_norm.square()) * mask).sum(dim=1)
     )
@@ -176,6 +189,11 @@ def analyze_layer_jacobian(
     directional_gain = (
         jvp_norm_per_example
         / input_norm_per_example.clamp_min(epsilon)
+    )
+    relative_gain = (
+        directional_gain
+        * hidden_norm_per_example
+        / output_norm_per_example.clamp_min(epsilon)
     )
 
     finite_difference_gain = (
@@ -194,6 +212,9 @@ def analyze_layer_jacobian(
         "layer_index": layer_index,
         "layer_name": f"layer_{layer_index + 1}",
         "directional_gain": directional_gain.detach(),
+        "input_activation_norm": hidden_norm_per_example.detach(),
+        "output_activation_norm": output_norm_per_example.detach(),
+        "relative_gain": relative_gain.detach(),
         "finite_difference_gain": finite_difference_gain.detach(),
         "relative_discrepancy": discrepancy.detach(),
     }

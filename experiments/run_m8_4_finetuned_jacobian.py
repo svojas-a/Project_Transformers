@@ -20,6 +20,7 @@ Run from project root:
 import argparse
 import gc
 import json
+import time
 from pathlib import Path
 
 import numpy as np
@@ -116,6 +117,13 @@ def create_generator(device, seed):
     return generator
 
 
+def clear_device_cache(device):
+    if device.type == "cuda":
+        torch.cuda.empty_cache()
+    elif device.type == "mps":
+        torch.mps.empty_cache()
+
+
 # ==========================================================
 # RUN CONFIGURATION
 # ==========================================================
@@ -123,7 +131,7 @@ def create_generator(device, seed):
 def prepare_output_directory(args):
 
     output_dir = (
-        BASE_OUTPUT_DIR
+        args.output_root
         / f"sample_{args.max_samples}_dirs_{args.num_directions}"
     )
 
@@ -143,10 +151,18 @@ def prepare_output_directory(args):
         "finite_difference_scale": FINITE_DIFFERENCE_SCALE,
         "direction_types": DIRECTION_TYPES,
         "layers": 6,
-        "split_policy": SPLITS,
+        "split_policy": (
+            {dataset: args.split for dataset in args.datasets}
+            if args.split
+            else SPLITS
+        ),
         "max_lengths": MAX_LENGTHS,
         "pca_basis": "Pretrained M6 PCA artifacts",
     }
+    if args.split:
+        config["split_override"] = args.split
+    if args.relative_gain:
+        config["relative_gain_metrics"] = True
 
     config_path = output_dir / "run_config.json"
 
@@ -341,6 +357,19 @@ def load_checkpoints(checkpoint_root):
 
         raise ValueError("Non-finite Jacobian metrics found.")
 
+    relative_columns = {
+        "input_activation_norm",
+        "output_activation_norm",
+        "relative_gain",
+    }
+    if relative_columns.intersection(results.columns):
+        if not relative_columns.issubset(results.columns):
+            raise ValueError("Relative-gain checkpoint columns are incomplete.")
+        if not np.isfinite(
+            results[list(relative_columns)].to_numpy(dtype=float)
+        ).all():
+            raise ValueError("Non-finite relative-gain metrics found.")
+
     return results
 
 
@@ -383,6 +412,39 @@ def create_summary(results):
         )
     )
 
+    if "relative_gain" in results:
+        relative_summary = (
+            results
+            .groupby(
+                [
+                    "dataset",
+                    "model_variant",
+                    "direction_type",
+                    "layer_index",
+                    "layer_name",
+                    "pca_stage",
+                ],
+                as_index=False,
+            )
+            .agg(
+                mean_input_activation_norm=("input_activation_norm", "mean"),
+                mean_output_activation_norm=("output_activation_norm", "mean"),
+                mean_relative_gain=("relative_gain", "mean"),
+            )
+        )
+        summary = summary.merge(
+            relative_summary,
+            on=[
+                "dataset",
+                "model_variant",
+                "direction_type",
+                "layer_index",
+                "layer_name",
+                "pca_stage",
+            ],
+            validate="one_to_one",
+        )
+
     return summary
 
 
@@ -405,6 +467,7 @@ def process_model(
     output_dir,
 ):
 
+    started_at = time.perf_counter()
     print("\n" + "=" * 75)
     print(f"M8.4: {dataset_name.upper()} | {model_variant}")
     print("=" * 75)
@@ -579,6 +642,26 @@ def process_model(
                         .numpy()
                     )
 
+                    if args.relative_gain:
+                        input_norms = (
+                            metrics["input_activation_norm"]
+                            .detach()
+                            .cpu()
+                            .numpy()
+                        )
+                        output_norms = (
+                            metrics["output_activation_norm"]
+                            .detach()
+                            .cpu()
+                            .numpy()
+                        )
+                        relative_gains = (
+                            metrics["relative_gain"]
+                            .detach()
+                            .cpu()
+                            .numpy()
+                        )
+
                     token_counts = (
                         analysis_mask.sum(dim=1)
                         .detach()
@@ -616,6 +699,19 @@ def process_model(
                             ),
                         }
 
+                        if args.relative_gain:
+                            record.update({
+                                "input_activation_norm": float(
+                                    input_norms[local_index]
+                                ),
+                                "output_activation_norm": float(
+                                    output_norms[local_index]
+                                ),
+                                "relative_gain": float(
+                                    relative_gains[local_index]
+                                ),
+                            })
+
                         if dataset_name != "conll2003":
                             record["task_label"] = int(
                                 labels[local_index]
@@ -645,8 +741,7 @@ def process_model(
             del block_input
             del batch_records
 
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
+            clear_device_cache(device)
 
         completed_layers.append({
             "layer": layer_name,
@@ -664,6 +759,11 @@ def process_model(
 
     if results.empty:
         raise RuntimeError("No M8.4 results were produced.")
+    if args.relative_gain and "relative_gain" not in results:
+        raise RuntimeError(
+            "Relative-gain extraction was requested, but checkpoint rows "
+            "do not contain relative-gain metrics. Use a fresh output root."
+        )
 
     # ------------------------------------------------------
     # VALIDATION
@@ -733,8 +833,10 @@ def process_model(
         "model_variant": model_variant,
         "max_samples": len(samples),
         "sample_seed": args.sample_seed,
+        "elapsed_seconds": float(time.perf_counter() - started_at),
         "batch_size": args.batch_size,
         "num_directions_per_category": args.num_directions,
+        "relative_gain_metrics": bool(args.relative_gain),
         "finite_difference_scale": FINITE_DIFFERENCE_SCALE,
         "direction_types_available": {
             STAGE_NAMES[index]: list(
@@ -790,14 +892,14 @@ def process_dataset(
     print("#" * 75)
 
     # Same sample-selection procedure used in M8.2.
+    split_name = args.split or SPLITS[dataset_name]
     tokenized_splits, label_names = prepare_dataset(
         dataset_name=dataset_name,
         tokenizer=tokenizer,
         max_samples=args.max_samples,
         sample_seed=args.sample_seed,
+        splits=[split_name] if args.split else None,
     )
-
-    split_name = SPLITS[dataset_name]
 
     samples = tokenized_splits[split_name]
 
@@ -867,8 +969,7 @@ def process_dataset(
     del pretrained_model
     gc.collect()
 
-    if torch.cuda.is_available():
-        torch.cuda.empty_cache()
+    clear_device_cache(device)
 
     # ------------------------------------------------------
     # FINE-TUNED CHECKPOINTS
@@ -923,8 +1024,7 @@ def process_dataset(
 
         gc.collect()
 
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
+        clear_device_cache(device)
 
     # ------------------------------------------------------
     # COMBINED DATASET SUMMARY
@@ -1002,8 +1102,27 @@ def main():
     )
 
     parser.add_argument(
+        "--split",
+        default=None,
+        help="Override the default split for the selected dataset(s).",
+    )
+
+    parser.add_argument(
+        "--output-root",
+        type=Path,
+        default=BASE_OUTPUT_DIR,
+        help="Root directory for this experiment's outputs.",
+    )
+
+    parser.add_argument(
+        "--relative-gain",
+        action="store_true",
+        help="Save activation norms and scale-normalized relative gains.",
+    )
+
+    parser.add_argument(
         "--device",
-        choices=["auto", "cuda", "cpu"],
+        choices=["auto", "cuda", "mps", "cpu"],
         default="auto",
     )
 
@@ -1020,11 +1139,19 @@ def main():
 
     if args.device == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA requested but unavailable.")
+    if (
+        args.device == "mps"
+        and not torch.backends.mps.is_available()
+    ):
+        raise RuntimeError("MPS requested but unavailable.")
 
     if args.device == "auto":
-        device = torch.device(
-            "cuda" if torch.cuda.is_available() else "cpu"
-        )
+        if torch.cuda.is_available():
+            device = torch.device("cuda")
+        elif torch.backends.mps.is_available():
+            device = torch.device("mps")
+        else:
+            device = torch.device("cpu")
     else:
         device = torch.device(args.device)
 
@@ -1045,10 +1172,12 @@ def main():
     print(f"Device: {device}")
     print(f"Output: {output_dir}")
 
-    if torch.cuda.is_available() and device.type == "cuda":
+    if device.type == "cuda":
         print(
             f"GPU: {torch.cuda.get_device_name(0)}"
         )
+    elif device.type == "mps":
+        print("GPU: Apple Metal Performance Shaders")
 
     tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
 

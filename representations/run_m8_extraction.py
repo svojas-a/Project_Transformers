@@ -86,16 +86,26 @@ def prepare_dataset(
     tokenizer,
     max_samples,
     sample_seed,
+    splits=None,
 ):
-    """Load and tokenize only the required validation splits."""
+    """Load and tokenize the configured or explicitly selected splits."""
 
     settings = DATASET_SETTINGS[dataset_name]
 
     raw_dataset = load_raw_dataset(dataset_name)
+    split_names = settings["splits"] if splits is None else list(splits)
+    if not split_names:
+        raise ValueError("At least one dataset split must be selected.")
+    missing_splits = set(split_names) - set(raw_dataset)
+    if missing_splits:
+        raise ValueError(
+            f"Dataset {dataset_name} is missing splits: "
+            f"{sorted(missing_splits)}"
+        )
 
     selected_splits = {}
 
-    for split_name in settings["splits"]:
+    for split_name in split_names:
         selected_splits[split_name] = select_fixed_samples(
             raw_dataset[split_name],
             max_samples,
@@ -117,7 +127,7 @@ def prepare_dataset(
         )
 
         label_feature = raw_dataset[
-            settings["splits"][0]
+            split_names[0]
         ].features["label"]
 
         label_names = getattr(
@@ -309,7 +319,7 @@ def main():
 
     parser.add_argument(
         "--device",
-        choices=["auto", "cuda", "cpu"],
+        choices=["auto", "cuda", "mps", "cpu"],
         default="auto",
     )
 
@@ -327,11 +337,16 @@ def main():
 
     if args.device == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA was requested but is unavailable.")
+    if args.device == "mps" and not torch.backends.mps.is_available():
+        raise RuntimeError("MPS was requested but is unavailable.")
 
     if args.device == "auto":
-        device = torch.device(
-            "cuda" if torch.cuda.is_available() else "cpu"
-        )
+        if torch.cuda.is_available():
+            device = torch.device("cuda")
+        elif torch.backends.mps.is_available():
+            device = torch.device("mps")
+        else:
+            device = torch.device("cpu")
     else:
         device = torch.device(args.device)
 
